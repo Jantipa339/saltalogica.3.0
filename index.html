@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ágora Fighters</title>
+<meta name="claude:search" content="Juego de pelea entre filósofos en caricatura: Aristóteles, Crisipo, Platón y Descartes. Cada uno tiene su estilo, sus obras y un poder especial que se carga golpeando. Torneo de tres combates.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&display=swap">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:#24102f;color:#fff3d6;font:16px/1.45 system-ui,sans-serif;text-align:center}
+main{max-width:680px;margin:auto;padding:10px}
+h1,button{font-family:Bungee,Impact,sans-serif}
+h1{margin:6px 0;font-size:clamp(1.8rem,9vw,3.4rem);color:#ffcf3f;text-shadow:4px 4px 0 #c4252f}
+button{background:#ffcf3f;color:#24102f;border:0;border-radius:6px;padding:10px 12px;box-shadow:0 4px 0 #c4252f;cursor:pointer;margin:4px;user-select:none}
+canvas{width:100%;display:block;border:4px solid #ffcf3f;border-radius:8px}
+#pad button{touch-action:none;min-width:56px}
+#box{background:#fff3d6;color:#24102f;border-radius:10px;padding:12px;margin:8px 0;white-space:pre-line}
+#box button{display:block;width:100%;margin:8px 0;font-family:system-ui,sans-serif;font-weight:700}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Ágora Fighters</h1>
+<div id="menu"><p>Elige tu filósofo. Golpea para cargar energía y desata su poder con Especial.</p><div id="pick"></div></div>
+<div id="profile" hidden></div>
+<div id="game" hidden>
+<canvas id="c" width="640" height="320" aria-label="Arena de combate"></canvas>
+<div id="box" hidden></div>
+<div id="pad"><button data-k="l">◀</button><button data-k="r">▶</button><button data-k="u">Saltar</button><button data-k="c">Puño</button><button data-k="x">Patada</button><button data-k="z">Bloquear</button><button data-k="v">Especial</button></div>
+<p>Teclado: flechas, C puño, X patada, Z bloquear, V especial.</p>
+</div>
+</main>
+<script>
+// nombre, túnica, pelo, barba, especial, historia, velocidad, fuerza, obras, efecto
+const F=[
+["Aristóteles","#2e7d5b","#8a5a32",1,"SILOGISMO","Discípulo de Platón y maestro de Alejandro Magno. Fundó el Liceo.",4,7,"Órganon, Metafísica, Ética a Nicómaco","Tres rayos de silogismo: gran daño."],
+["Crisipo","#7a3fb0","#777777",1,"MODUS PONENS","Dirigió la escuela estoica en Atenas y desarrolló la lógica de enunciados.",5,5,"Escribió cientos de tratados; quedan fragmentos","Encadena al rival y lo deja inmóvil."],
+["Platón","#c4453a","#e8e8e8",1,"LA CAVERNA","Discípulo de Sócrates y fundador de la Academia.",3.4,8,"República, El banquete, Fedón","La caverna cae encima: no se puede bloquear."],
+["Descartes","#26364f","#2a1a12",0,"LA DUDA","Francés del siglo XVII, filósofo y matemático.",4.5,6,"Discurso del método, Meditaciones metafísicas","El genio maligno: se teletransporta y vacía la energía rival."]];
+const $=i=>document.getElementById(i),x=$("c").getContext("2d"),K={};
+let me,A,B,rivals,round,state="off",fx=0,fxBy;
+const INK="#190d14";
+function S(c,path,fill,w=2.5){const p=new Path2D(path);if(fill){c.fillStyle=fill;c.fill(p);if(w){const g=c.createLinearGradient(-26,0,30,0);g.addColorStop(0,"#0007");g.addColorStop(.45,"#0000");g.addColorStop(.8,"#fff4");g.addColorStop(1,"#0001");c.fillStyle=g;c.fill(p)}}c.lineWidth=w;c.strokeStyle=INK;c.lineJoin=c.lineCap="round";if(w)c.stroke(p)}
+function limb(c,path,col,w){const p=new Path2D(path);c.lineCap=c.lineJoin="round";c.strokeStyle=INK;c.lineWidth=w+5;c.stroke(p);c.strokeStyle=col;c.lineWidth=w;c.stroke(p);c.save();c.translate(2,-2);c.strokeStyle="#fff3";c.lineWidth=w*.3;c.stroke(p);c.restore()}
+const SKIN={"Aristóteles":"#d99a6c","Crisipo":"#c98f6b","Platón":"#e3a57c","Descartes":"#f0c4a0"};
+function head(c,d,X,Y){
+ const n=d[0][0],sk=SKIN[d[0]],h=d[2];c.save();c.translate(X,Y);
+ if(n=="D")S(c,"M-8-24C-34-22-22-2-31 8C-22 12-33 24-19 30C-12 34-4 26-6 14L12-20Z",h);
+ S(c,"M-15-12C-14-28 15-29 18-10L19-2L26 7L19 9L18 15C14 25-2 24-9 16C-17 8-17-2-15-12Z",sk);
+ S(c,"M-8 14C-3 20 8 23 15 19C8 30-8 26-8 14Z","#0002",0);
+ S(c,"M-9-2C-16-6-17 8-8 7",sk,2);
+ if(n=="A"){S(c,"M-16 2C-25-22-6-32 10-27C18-25 23-17 18-11C10-20-2-18-7-12L-9-3Z",h);S(c,"M-8 5C0 16 8 10 19 11C22 24 10 31 0 27C-8 23-11 14-8 5Z",h)}
+ if(n=="C"){S(c,"M-14-10C-25-8-22 14-10 12L-9 3Z",h);S(c,"M-7 8C4 18 10 8 20 11C24 24 16 24 17 34L9 29L7 46L-1 33C-12 30-12 18-7 8Z",h);S(c,"M-2-20Q6-23 13-19M0-15Q7-17 12-14",null,1.2)}
+ if(n=="P"){S(c,"M-14 4C-32 0-24-20-18-18C-22-34 2-34 4-27C16-33 25-18 17-12C8-18-4-16-8-9Z",h);S(c,"M-10 4C0 15 9 9 21 10C32 22 20 28 24 36C14 36 16 46 5 42C-6 48-8 34-15 32C-20 22-12 14-10 4Z",h);S(c,"M-18-12Q2-22 18-13L18-8Q2-17-18-6Z","#ffcf3f")}
+ if(n=="D"){S(c,"M-14-10C-16-30 16-32 19-12C10-18 4-12-4-18C-6-10-10-6-14-10Z",h);S(c,"M13 11Q20 7 29 9Q21 16 13 11ZM13 18L19 18L15 28Z",h,1.5)}
+ S(c,"M2-6Q7-10 12-6Q7-2 2-6Z","#fff",1.5);S(c,"M9-7h2v3h-2Z",INK,1);
+ S(c,n=="P"?"M0-13L14-9":n=="D"?"M0-13Q7-17 14-12":"M0-11L14-12",null,3.5);
+ c.restore()}
+function body(f){
+ const d=f.d,n=d[0][0],sk=SKIN[d[0]],hit=f.atk>4&&f.atk<14,punch=hit&&f.kind=="c",kick=hit&&f.kind=="x",noble=n=="D";
+ x.save();x.translate(f.x,f.y);
+ S(x,"M-36 0a36 7 0 1 0 72 0a36 7 0 1 0-72 0","#0005",0);
+ x.scale(f.face*(n=="P"?1.14:n=="C"?.92:1),n=="C"?1.04:1);
+ const leg=noble?"#3a3038":sk,boot=noble?"#1b1216":"#7a4a25";
+ limb(x,"M-8-42L-18-22L-20-5",leg,12);limb(x,"M-20-4h9",boot,9);
+ limb(x,kick?"M6-42L30-46L58-52":"M8-42L18-22L19-5",leg,13);limb(x,kick?"M58-52l8-4":"M19-4h10",boot,10);
+ limb(x,f.block?"M-12-76L8-58L22-84":"M-14-76L-28-60L-12-50",noble?d[1]:sk,10);
+ S(x,noble?"M-18-86Q0-94 19-84L14-52L24-32L-22-32L-14-54Z":"M-20-85Q0-94 20-82L17-54L27-24L12-29L2-20L-10-29L-27-24L-17-54Z",d[1],3);
+ S(x,"M-20-85L-6-88L18-52L17-43Z",noble?"#d9b13b":"#fff3d6",2);
+ S(x,"M-17-55h34v8h-34Z",noble?"#8b1e2d":"#d9a52f");
+ S(x,"M5-82Q20-70 14-54L23-27L12-31Q16-56 5-82Z","#0004",0);
+ if(noble)S(x,"M-14-90L2-78L18-88L12-72L2-78L-9-73Z","#fff");
+ const arm=f.block?"M10-78L26-62L30-92":punch?"M10-76L34-76L58-78":"M10-76L24-58L40-70";
+ limb(x,arm,noble?d[1]:sk,n=="P"?15:11);
+ const [hx,hy]=f.block?[30,-94]:punch?[61,-78]:[42,-71];
+ S(x,`M${hx-8} ${hy}a9 8 0 1 0 18 0a9 8 0 1 0-18 0M${hx+3} ${hy-6}v11`,sk,2);
+ if(n=="A")S(x,"M-20-52l-14 20l8 5l14-20Z","#f3dfa8");
+ x.save();x.translate(3,-103);x.scale(.82,.82);head(x,d,0,0);x.restore();
+ if(f.stun)S(x,"M-24-142l6 6M-18-142l-6 6M22-142l6 6M28-142l-6 6",null,3);
+ if(f.block){x.strokeStyle="#7fe7ff";x.lineWidth=5;x.beginPath();x.arc(0,-70,64,-1,1);x.stroke()}
+ x.restore()}
+const make=(d,X,face)=>({d,x:X,y:285,vy:0,hp:100,en:0,stun:0,face,atk:0,cd:30,block:false,kind:""});
+function fight(){
+ A=make(me,150,1);B=make(rivals[round],490,-1);state="play";fx=0;for(const k in K)K[k]=0;$("box").hidden=true}
+function box(text,btns){
+ $("box").textContent=text;for(const [t,fn] of btns){const b=document.createElement("button");b.textContent=t;b.onclick=fn;$("box").append(b)}
+ $("box").hidden=false;$("box").scrollIntoView({block:"nearest"})}
+function attack(f,k){if(f.atk<=0&&!f.block&&!f.stun){f.atk=20;f.kind=k}}
+function damage(t,n){t.hurt=12;t.hp=Math.max(0,t.hp-(t.block?Math.ceil(n/4):n));t.en=Math.min(100,t.en+7)}
+function power(f,t){
+ if(f.en<100||fx||f.stun)return;const n=f.d[0];f.en=0;fx=150;fxBy=f;
+ if(n=="Platón"||n=="Crisipo")t.block=false;
+ damage(t,{"Aristóteles":30,"Crisipo":16,"Platón":26,"Descartes":20}[n]);
+ if(n=="Crisipo")t.stun=150;if(n=="Platón")t.stun=170;if(n=="Aristóteles")t.stun=90;
+ if(n=="Descartes"){t.en=0;f.x=Math.max(35,Math.min(605,t.x+f.face*80))}}
+function act(f,t){
+ f.y+=f.vy;f.vy+=.7;if(f.y>=285){f.y=285;f.vy=0}
+ f.face=t.x>f.x?1:-1;
+ if(f.atk>0){f.atk--;const reach=f.kind=="x"?90:80;
+  if(f.atk==10&&Math.abs(t.x-f.x)<reach&&Math.abs(t.y-f.y)<60){damage(t,f.d[7]+(f.kind=="x"?3:0));f.en=Math.min(100,f.en+20);t.x+=f.face*14}}
+ f.x=Math.max(35,Math.min(605,f.x))}
+function step(){
+ if(fx)fx--;for(const f of[A,B])if(f.stun){f.stun--;f.block=false}
+ A.block=!!K.z&&A.y>=285&&!A.stun;if(!A.block&&!A.stun)A.x+=((K.r?1:0)-(K.l?1:0))*A.d[6];
+ const gap=Math.abs(A.x-B.x);
+ if(B.atk<=0&&!B.stun){B.block=A.atk>10&&Math.random()<.06+round*.05||B.block&&A.atk>0;
+  if(gap>70&&!B.block)B.x-=Math.sign(B.x-A.x)*(B.d[6]*.4+round*.5);
+  else if(--B.cd<0&&!B.block){attack(B,Math.random()<.5?"c":"x");B.cd=45-round*12}}
+ power(B,A);
+ act(A,B);act(B,A);
+ if(!A.hp||!B.hp)end()}
+function end(){
+ state="end";fx=0;const win=A.hp>0,r=rivals[round];
+ if(!win)box("Has caído.",[["Revancha",fight],["Cambiar filósofo",menu]]);
+ else if(round<2)box(`¡Victoria!\n${r[0]}: ${r[5]}`,[["Siguiente combate",()=>{round++;fight()}]]);
+ else box(`¡Campeón del ágora!\n${r[0]}: ${r[5]}`,[["Jugar de nuevo",menu]])}
+function scene(){
+ const R=(col,a,b,w,h)=>{x.fillStyle=col;x.fillRect(a,b,w,h)},G=(y0,y1,a,b)=>{const g=x.createLinearGradient(0,y0,0,y1);g.addColorStop(0,a);g.addColorStop(1,b);return g},O=(col,a,b,r)=>{x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,7);x.fill()},P=(col,d)=>{x.fillStyle=col;x.fill(new Path2D(d))};
+ R(G(0,260,["#3b2a63","#1f3f6e","#050a20"][round],["#ffad5c","#e98ba0","#34407a"][round]),0,0,640,320);
+ if(round==2)for(let i=0;i<60;i++)R("#fff",i*137%640,i*71%150,2,2);
+ const sx=[500,110,540][round];for(let r=60;r>26;r-=11)O("#ffe6a018",sx,90,r);O(round==2?"#e8eeff":"#ffd98a",sx,90,26);
+ P("#6a4a6e99","M0 230L90 150L170 205L280 130L390 215L500 160L640 225V280H0Z");
+ P("#3d2c47","M0 260Q160 190 330 235T640 240V280H0Z");
+ const col=(a,y,w,h)=>{const g=x.createLinearGradient(a,0,a+w,0);g.addColorStop(0,"#8d7a68");g.addColorStop(.6,"#efe2c8");g.addColorStop(1,"#a8957c");R(g,a,y,w,h);for(let k=4;k<w;k+=6)R("#0002",a+k,y,1.5,h);R(g,a-4,y-7,w+8,7);R(g,a-4,y+h,w+8,6)};
+ if(round==0){P("#d9c7a8","M190 132L320 90L450 132Z");R("#b9a689",190,132,260,14);for(let i=200;i<440;i+=38)col(i,153,16,70);R("#9c8a72",180,229,280,10);R("#86745f",165,239,310,10)}
+ else if(round==1)for(let i=130;i<520;i+=75){P("#1f3b2c",`M${i+38} 260Q${i+20} 190 ${i+38} 130Q${i+56} 190 ${i+38} 260Z`);col(i,170,12,80)}
+ else{for(let i=180;i<470;i+=56){P("#141027",`M${i} 250V150Q${i+22} 112 ${i+44} 150V250Z`);R("#ffb34a55",i+10,165,24,70)}}
+ col(24,70,34,200);col(582,70,34,200);
+ const fl=Math.sin(Date.now()/90)*3;
+ for(const a of[90,550]){R("#5a3a22",a-4,225,8,55);O("#ff8a2a44",a,215,24+fl);P("#ff9a2e",`M${a-9} 225Q${a-12} 208 ${a+fl} 196Q${a+14} 212 ${a+9} 225Z`);O("#ffe27a",a,219,5)}
+ R(G(262,320,"#b59a7c","#5e4636"),0,262,640,58);x.strokeStyle="#0004";x.lineWidth=1.5;x.beginPath();
+ for(let i=-8;i<=16;i++){x.moveTo(320+(i-4)*55,262);x.lineTo(320+(i-4)*120,320)}
+ for(const y of[272,287,306]){x.moveTo(0,y);x.lineTo(640,y)}x.stroke()}
+function special(t,n,k,T){
+ const P=(col,d,w=2)=>S(x,d,col,w),txt=(s,a,b,z,col)=>{x.font="bold "+z+"px Georgia";x.textAlign="center";x.fillStyle=col;x.fillText(s,a,b)};
+ x.save();x.fillStyle="#0007";x.fillRect(0,75,640,245);
+ if(n=="Platón"){
+  x.translate(t.x,285);const s=Math.min(1,k/20);x.scale(s,s);
+  P("#4b3b34","M-170 20L-160-90L-120-160L-50-200L40-205L115-165L160-95L172 20L105 20L100-80L60-135L0-150L-62-132L-98-78L-104 20Z",4);
+  P("#6a554a","M-150-70l30-50l20 30zM60-185l50 35l-40 5zM125-60l30 50l-35-5z",1);
+  x.fillStyle="#ff9a2e55";x.beginPath();x.arc(0,-112,34+Math.sin(k/4)*5,0,7);x.fill();
+  for(const a of[-55,45]){const w=Math.sin(k/9+a)*5;P("#0009",`M${a+w} -95a9 9 0 1 1 1 0zm-12 30q12-40 24 0z`,0)}
+  for(const a of[-78,78]){P("#8a7564",`M${a-16} 0L${a-9}-34L${a+8}-34L${a+17} 0Z`);P("#d9a580",`M${a-10}-44a10 10 0 1 0 20 0a10 10 0 1 0-20 0`);P(null,`M${a-6}-34h12M${a} -26Q${a/2} -8 ${a/5}-40`,4)}
+  for(let a=-48;a<=48;a+=24)limb(x,`M${a}-135V0`,"#8d8d99",4);limb(x,"M-60-95H60M-60-25H60","#8d8d99",4)}
+ else if(n=="Aristóteles"){
+  ["Órganon","Física","Metafísica","Ética","Política","Poética","Retórica","De anima"].forEach((s,i)=>{const y=Math.min(262-(i%3)*24,(k-i*9)*7);if(y<0)return;x.save();x.translate(t.x+(i*53%170)-85,y);x.rotate((i%3-1)*.25);P(["#8b2432","#1f5a44","#23457a","#7a4b1e"][i%4],"M-36-12H36V12H-36Z");P("#f4e6c1","M-32 7H36V12H-32Z",1);txt(s,0,3,13,"#ffe9a8");x.restore()});
+  const run=(k*6)%760-60;
+  x.save();x.translate(run,150+Math.sin(k/6)*14);P("#4aa3c7","M-30 0Q0-22 28 0Q0 22-30 0L-46-14V14Z");P("#111","M14-4h4v4h-4Z",0);x.restore();
+  x.save();x.translate(640-run,110);P("#d9b36c","M0 0Q-20-30-46-14Q-22-10-12 8Q6 22 24 4L38 0L24-6Q14-14 0 0Z");x.restore();
+  x.save();x.translate(run-90,255);P("#4f7a3a","M-28 8Q0-34 28 8Z");P("#a9bd6a","M28 2q18-10 18 4q-6 10-18 2zM-18 8v10h8V8zM12 8v10h8V8z");x.restore();
+  x.save();x.translate(t.x,115);P("#b45a8c","M-18 6C-24-30 24-30 18 6Z");for(let a=-15;a<=15;a+=10)limb(x,`M${a} 4q${Math.sin(k/5+a)*14} 18 ${a/2} 34`,"#b45a8c",4);x.restore()}
+ else if(n=="Crisipo"){
+  for(let i=0;i<3;i++){const y=-150+i*55;x.save();x.translate(t.x,285+y+40);x.rotate((i-1)*.2);for(let a=-60;a<60;a+=20)P(null,`M${a} 0a12 7 0 1 0 22 0a12 7 0 1 0-22 0`,5);x.restore()}
+  ["p → q","p","∴ q","¬q","p ∨ q","p ∧ q"].forEach((s,i)=>{const a=k/25+i;P("#f4e6c1",`M${t.x+Math.cos(a)*110-30} ${190+Math.sin(a)*75-15}h60v26h-60Z`);txt(s,t.x+Math.cos(a)*110,190+Math.sin(a)*75+4,18,"#3a1d55")})}
+ else{
+  x.translate(t.x,150);const s=Math.min(1.5,k/30);x.scale(s,s);
+  P("#5a1530","M-45-10L-62-62L-22-36Q0-48 22-36L62-62L45-10Q35 40 0 48Q-35 40-45-10Z",3);P("#ffdf3f","M-28-14L-8-4L-26 2ZM28-14L8-4L26 2Z");P("#fff","M-24 20Q0 34 24 20L14 30L8 24L0 33L-8 24L-14 30Z");
+  for(let i=0;i<6;i++){const a=k/20+i;txt("?",Math.cos(a)*80,Math.sin(a)*55,30,"#7fe7ff")}
+  if(k>70)txt("Cogito, ergo sum",0,85,16,"#fff")}
+ x.restore()}
+function draw(){
+ const R=(col,a,b,w,h)=>{x.fillStyle=col;x.fillRect(a,b,w,h)},T=(t,a,b,s,col="#fff3d6")=>{x.font=s+"px Bungee,Impact";x.textAlign="center";x.lineWidth=5;x.strokeStyle="#24102f";x.strokeText(t,a,b);x.fillStyle=col;x.fillText(t,a,b)};
+ scene();
+ body(A);body(B);
+ for(const f of[A,B])if(f.hurt){f.hurt--;x.save();x.translate(f.x,f.y-75);x.rotate(f.hurt/8);S(x,"M0-30L8-10L30-12L13 3L22 24L1 12L-18 26L-12 3L-31-10L-8-11Z","#ffe14a",3);x.restore();T("¡PAF!",f.x,f.y-135,18,"#fff")}
+ for(const [f,px] of [[A,15],[B,375]]){R("#24102f",px,10,250,20);R("#c4252f",px+3,13,244,14);R("#ffcf3f",px+3,13,244*f.hp/100,14);R("#24102f",px,34,160,10);R("#27e0ff",px+2,36,156*f.en/100,6);T(f.d[0],px+80,62,15)}
+ T("VS",320,28,22,"#ffcf3f");
+ if(fx&&fxBy){special(fxBy==A?B:A,fxBy.d[0],150-fx,T);T("¡"+fxBy.d[4]+"!",320,95,30,"#ffcf3f")}
+  if(A.en>=100)T("¡Especial listo!",320,310,16,"#27e0ff")}
+let last=0,acc=0;
+function loop(t){acc+=Math.min(t-last,100);last=t;while(acc>16.6){if(state=="play")step();acc-=16.6}if(state!="off")draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+function press(k){if(state!="play"||A.stun)return;K[k]=1;if(k=="c"||k=="x")attack(A,k);if(k=="u"&&A.y>=285)A.vy=-12;if(k=="v")power(A,B)}
+const map={arrowleft:"l",arrowright:"r",arrowup:"u",c:"c",x:"x",z:"z",v:"v"};
+onkeydown=e=>{const k=map[e.key.toLowerCase()];if(k&&state=="play"){e.preventDefault();if(!e.repeat)press(k)}};
+onkeyup=e=>{const k=map[e.key.toLowerCase()];if(k)K[k]=0};
+document.querySelectorAll("[data-k]").forEach(b=>{const k=b.dataset.k;b.onpointerdown=()=>press(k);b.onpointerup=b.onpointerleave=b.onpointercancel=()=>K[k]=0});
+function menu(){state="off";$("profile").hidden=true;$("menu").hidden=false;$("game").hidden=true}
+F.forEach(d=>{const b=document.createElement("button"),c=document.createElement("canvas");c.width=c.height=80;c.style.cssText="width:80px;border:0;margin:auto";head(c.getContext("2d"),d,40,36);const i=document.createElement("span");i.style.cssText="display:block;font:13px/1.35 system-ui";i.textContent=`${d[5]} Obras: ${d[8]}. Poder: ${d[9]}`;b.append(c,d[0],i);b.style.cssText="width:calc(50% - 8px);vertical-align:top";
+ b.onclick=()=>profile(d);$("pick").append(b)});
+// archivo de imagen, época, importancia, dato, búsqueda
+const INFO={
+"Aristóteles":["aristoteles","Estagira, 384–322 a. C.","Dio a la lógica su primer sistema conocido en Occidente, el silogismo. Escribió sobre física, biología, ética, política y arte, y marcó siglos de pensamiento islámico, judío y cristiano.","Observó y clasificó cientos de animales.","Aristotle+bust"],
+"Crisipo":["crisipo","Solos, c. 280–206 a. C.","Fue la gran figura del estoicismo antiguo después de Zenón. Su lógica de proposiciones se adelantó en muchos siglos a la lógica moderna.","Se decía que sin Crisipo no habría existido la Estoa.","Chrysippus+bust"],
+"Platón":["platon","Atenas, c. 427–347 a. C.","Fundó la Academia y escribió diálogos sobre justicia, conocimiento, amor y política. Su teoría de las Ideas está en la base de la filosofía occidental.","Casi siempre hace hablar a su maestro Sócrates.","Plato+bust"],
+"Descartes":["descartes","La Haye, 1596–1650","Se le considera un padre de la filosofía moderna. Buscó un conocimiento seguro mediante la duda y creó la geometría analítica.","Las coordenadas cartesianas llevan su nombre.","Frans+Hals+Descartes"]};
+function profile(d){
+ const i=INFO[d[0]],p=$("profile"),el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text||"";p.append(e);return e};
+ p.replaceChildren();$("menu").hidden=true;p.hidden=false;p.style.cssText=`border:4px solid ${d[1]};border-radius:12px;padding:12px;background:#3a1d4a`;
+ el("h2",d[0]).style.fontFamily="Bungee,Impact";el("p",i[1]);
+ const c=el("canvas");c.width=c.height=100;c.style.cssText="width:200px;margin:auto;background:#fff3d6";head(c.getContext("2d"),d,50,44);
+ for(const n of[1,2]){const m=new Image();m.alt=`Retrato de ${d[0]}`;m.style.cssText="max-width:46%;max-height:240px;margin:6px 2%";m.onerror=()=>m.remove();m.src=`${i[0]}${n}.jpg`;p.append(m)}
+ el("p",i[2]);el("p","Dato: "+i[3]);el("p",`Obras: ${d[8]}`);el("p",`Poder: ${d[4]}. ${d[9]}`);
+ const a=el("a","Ver imágenes en Wikimedia Commons");a.href="https://commons.wikimedia.org/w/index.php?search="+i[4];a.target="_blank";a.rel="noopener";a.style.cssText="display:block;color:#7fe7ff;margin-bottom:10px";
+ el("button","¡A luchar!").onclick=()=>{me=d;rivals=F.filter(o=>o!==d);round=0;p.hidden=true;$("game").hidden=false;fight()};
+ el("button","Elegir otro").onclick=menu}
+</script>
+</body>
+</html>
